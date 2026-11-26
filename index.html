@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1220">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="KEE Earth">
+  <title>KEE Chainage Earth</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./vendor/leaflet.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="map" aria-label="Kampala-Entebbe Expressway Satellite Map"></div>
+
+  <!-- Slim, High-Contrast Top Readout -->
+  <header class="hud-top">
+    <div id="simBanner" class="sim-banner hidden" role="status">
+      <span>SIMULATION MODE — NOT LIVE GPS</span>
+      <button type="button" id="exitSimBtn">Exit</button>
+    </div>
+
+    <section id="hudCard" class="hud-card" aria-live="polite">
+      <div class="hud-row-top">
+        <span id="alignmentLabel" class="hud-align-name">Kampala–Entebbe Expressway</span>
+        <div class="hud-top-right">
+          <span id="gpsPill" class="gps-pill">
+            <span class="gps-dot"></span>
+            <span id="gpsStatusText">Finding GPS…</span>
+          </span>
+          <button type="button" id="setupBtn" class="gear-btn" aria-label="Setup and Offline Map" title="Setup">⚙</button>
+        </div>
+      </div>
+
+      <div class="hud-main-row">
+        <div id="chainageReadout" class="hud-chainage">
+          <span class="ch-k">K</span>--<span class="ch-plus">+</span>---
+        </div>
+        <span id="sidePill" class="side-pill">Waiting for GPS</span>
+      </div>
+
+      <div id="weakGpsStrip" class="alert-strip weak hidden" role="alert"></div>
+      <div id="offAlignStrip" class="alert-strip off hidden" role="alert"></div>
+
+      <button type="button" id="retryGpsBtn" class="retry-gps-btn hidden">Allow / Retry GPS</button>
+    </section>
+  </header>
+
+  <!-- Single Floating Re-Center Button -->
+  <button type="button" id="followBtn" class="center-fab active" aria-label="Center map on my location" title="Center on me">◎</button>
+
+  <!-- Minimal Bottom Find Bar & Collapsible Setup / Sim Sheets -->
+  <footer class="hud-bottom">
+    <!-- Setup Sheet (hidden unless engineer taps ⚙) -->
+    <section id="setupSheet" class="sheet hidden" aria-label="Setup">
+      <div class="sheet-header">
+        <span class="sheet-title">Setup &amp; Offline Map</span>
+        <button type="button" id="closeSetupBtn" class="close-btn">Done</button>
+      </div>
+
+      <div class="sheet-block">
+        <div class="sheet-label">Offline Satellite Map (High Detail)</div>
+        <p id="offlineSummary" class="sheet-sub">
+          Download high-detail satellite imagery once on Wi-Fi so the map works in Airplane Mode.
+        </p>
+        <div id="dlProgressWrap" class="hidden">
+          <div class="progress-track"><div id="dlProgressFill" class="progress-fill"></div></div>
+          <div id="dlProgressText" class="sheet-sub">0 / 0 tiles</div>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="dlHiBtn" class="pill-btn primary">Download High Detail</button>
+          <button type="button" id="dlCancelBtn" class="pill-btn hidden">Stop</button>
+          <button type="button" id="dlClearBtn" class="pill-btn">Clear Cache</button>
+        </div>
+      </div>
+
+      <div class="sheet-block">
+        <div class="sheet-label">Route Selection (Leave on Auto for Supervisors)</div>
+        <div class="seg-control" role="tablist" aria-label="Route selection">
+          <button type="button" class="seg-btn active" data-lock="auto">Auto</button>
+          <button type="button" class="seg-btn" data-lock="mainline">Mainline</button>
+          <button type="button" class="seg-btn" data-lock="kajjansi">Kajjansi Link</button>
+        </div>
+      </div>
+
+      <div class="sheet-block btn-row">
+        <button type="button" id="fitBtn" class="pill-btn">View Full Road</button>
+        <button type="button" id="toggleSimBtn" class="pill-btn">Desk Test</button>
+        <button type="button" id="installBtn" class="pill-btn primary hidden">Install App</button>
+      </div>
+    </section>
+
+    <!-- Desk Test Simulator (only opened from inside ⚙ Setup) -->
+    <section id="simDrawer" class="sheet hidden" aria-label="Desk test simulator">
+      <div class="sheet-header">
+        <span class="sheet-title">Desk Test Simulator</span>
+        <span id="simLabel" class="sheet-sub" style="margin:0;">K11+850 • LHS</span>
+      </div>
+      <div class="sim-row">
+        <span>Route</span>
+        <select id="simRouteSelect" aria-label="Simulated alignment">
+          <option value="mainline">Mainline (0+000 → 25+019)</option>
+          <option value="kajjansi">Kajjansi Link (0+000 → 1+200)</option>
+        </select>
+      </div>
+      <div class="sim-row">
+        <span>Chainage</span>
+        <input id="simChSlider" type="range" min="0" max="25019" step="10" value="11850">
+      </div>
+      <div class="sim-row">
+        <span>Offset (m)</span>
+        <input id="simOffSlider" type="range" min="-80" max="80" step="1" value="7">
+      </div>
+      <div class="btn-row">
+        <button type="button" id="simDriveBtn" class="pill-btn primary">Drive</button>
+        <button type="button" id="simOffRoadBtn" class="pill-btn">Off-Road</button>
+        <button type="button" id="simCloseBtn" class="pill-btn">Exit Sim</button>
+      </div>
+    </section>
+  </footer>
+
+  <script src="./vendor/leaflet.js"></script>
+  <script src="./alignment-data.js"></script>
+  <script src="./landmarks.js"></script>
+  <script src="./geo-engine.js"></script>
+  <script src="./tile-cacher.js"></script>
+  <script src="./earth-app.js"></script>
+</body>
+</html>

@@ -6,11 +6,19 @@
   const Cacher = window.KEETileCacher;
 
   const WEAK_GPS_THRESHOLD_M = 30;
+  const MANUAL_BRIDGE_RELEASE_M = 38;
   const TRANSPARENT_TILE =
     "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
+  const INTERCHANGE_VIEWS = {
+    busega: { label: "Busega", lat: 0.3095, lon: 32.5138, zoom: 17 },
+    kajjansi: { label: "Kajjansi", lat: 0.2145, lon: 32.5322, zoom: 17 },
+    lweza: { label: "Lweza", lat: 0.2108, lon: 32.5425, zoom: 17 },
+    mpala: { label: "Mpala / AA", lat: 0.1058, lon: 32.5112, zoom: 17 },
+  };
+
   const state = {
-    lockMode: "auto",
+    manualBridgeLockId: null, // Temporary 1-tap override at overpass/bridge crossings
     activeAlignmentId: "mainline",
     followGps: true,
     lastFix: null,
@@ -21,8 +29,8 @@
     simActive: false,
     simTimer: null,
     simAlignmentId: "mainline",
-    simCh: 11850,
-    simOffset: 7,
+    simCh: 11720,
+    simOffset: 0,
     downloadAbort: null,
     cachedTileCount: 0,
   };
@@ -31,12 +39,15 @@
     simBanner: document.getElementById("simBanner"),
     exitSimBtn: document.getElementById("exitSimBtn"),
     hudCard: document.getElementById("hudCard"),
+    codeTag: document.getElementById("codeTag"),
     alignmentLabel: document.getElementById("alignmentLabel"),
     gpsPill: document.getElementById("gpsPill"),
     gpsStatusText: document.getElementById("gpsStatusText"),
     setupBtn: document.getElementById("setupBtn"),
     chainageReadout: document.getElementById("chainageReadout"),
     sidePill: document.getElementById("sidePill"),
+    rampDesc: document.getElementById("rampDesc"),
+    altRow: document.getElementById("altRow"),
     weakGpsStrip: document.getElementById("weakGpsStrip"),
     offAlignStrip: document.getElementById("offAlignStrip"),
     retryGpsBtn: document.getElementById("retryGpsBtn"),
@@ -50,7 +61,7 @@
     dlHiBtn: document.getElementById("dlHiBtn"),
     dlCancelBtn: document.getElementById("dlCancelBtn"),
     dlClearBtn: document.getElementById("dlClearBtn"),
-    segBtns: Array.from(document.querySelectorAll(".seg-btn")),
+    jumpBtns: Array.from(document.querySelectorAll("[data-jump]")),
     fitBtn: document.getElementById("fitBtn"),
     toggleSimBtn: document.getElementById("toggleSimBtn"),
     installBtn: document.getElementById("installBtn"),
@@ -68,13 +79,6 @@
     return ALIGNMENTS.find((a) => a.id === id) || ALIGNMENTS[0];
   }
 
-  function plainSideLabel(resolved) {
-    // Only show plain carriageway bound when actually on the Mainline expressway
-    if (resolved.offAlignment || resolved.alignmentId !== "mainline") return null;
-    if (resolved.sideCode === "MEDIAN") return "Center";
-    return resolved.sideCode === "LHS" ? "Entebbe Bound" : "Kampala Bound";
-  }
-
   // --- Satellite-Only Dual-Layer Map (Never switches mode, never blanks on zoom) ---
   const map = L.map("map", {
     zoomControl: false,
@@ -83,7 +87,6 @@
     minZoom: 11,
   });
 
-  // Base z16 satellite layer permanently underneath (scales smoothly up to z19)
   L.tileLayer(Cacher.ESRI_TEMPLATE, {
     minZoom: 11,
     maxZoom: 19,
@@ -95,7 +98,6 @@
     attribution: "Imagery © Esri",
   }).addTo(map);
 
-  // High-detail z17 satellite layer on top (transparent fallback to z16 if missing)
   L.tileLayer(Cacher.ESRI_TEMPLATE, {
     minZoom: 17,
     maxZoom: 19,
@@ -113,24 +115,44 @@
     }
   });
 
-  // --- Draw High-Contrast KMZ Alignments ---
+  // --- Draw All 32 Color-Coded As-Built Alignments ---
   const allLatLngs = [];
-  for (const align of ALIGNMENTS) {
+
+  // Draw spines first, then ramps on top so interchange ramps stand out clearly
+  const drawOrder = [
+    ...ALIGNMENTS.filter((a) => a.kind === "spine"),
+    ...ALIGNMENTS.filter((a) => a.kind !== "spine"),
+  ];
+
+  for (const align of drawOrder) {
     const latlngs = align.points.map((p) => [p[1], p[2]]);
     allLatLngs.push(...latlngs);
-    const isMain = align.id === "mainline";
+    const isSpine = align.kind === "spine";
 
+    // Soft color halo on ramps (matching your printed aerial markups)
+    if (!isSpine) {
+      L.polyline(latlngs, {
+        color: align.color,
+        weight: 10,
+        opacity: 0.24,
+        lineCap: "round",
+        interactive: false,
+      }).addTo(map);
+    }
+
+    // Dark casing so every line stays razor-sharp on bright or dark terrain
     L.polyline(latlngs, {
       color: "#0B1220",
-      weight: isMain ? 8 : 7,
+      weight: isSpine ? 7.5 : 5.5,
       opacity: 0.88,
       lineCap: "round",
       interactive: false,
     }).addTo(map);
 
+    // Bright color centerline
     L.polyline(latlngs, {
-      color: isMain ? "#F59E0B" : "#38BDF8",
-      weight: isMain ? 4 : 3.5,
+      color: align.color,
+      weight: isSpine ? 3.8 : 3.0,
       opacity: 0.98,
       lineCap: "round",
       interactive: false,
@@ -138,42 +160,151 @@
   }
 
   const corridorBounds = L.latLngBounds(allLatLngs);
-  map.fitBounds(corridorBounds, { paddingTopLeft: [20, 140], paddingBottomRight: [20, 90] });
+  map.fitBounds(corridorBounds, { paddingTopLeft: [20, 140], paddingBottomRight: [20, 60] });
 
-  // --- Clean Zoom-Aware Station Markers ---
+  // --- Zoom-Aware 50 m Station Markers & Color-Coded Ramp Badges (With Pixel Collision Guard) ---
   const labelsLayer = L.layerGroup().addTo(map);
 
   function refreshStationLabels() {
     labelsLayer.clearLayers();
     const z = map.getZoom();
-    const viewBounds = map.getBounds().pad(0.15);
-    const stepM = z >= 16 ? 100 : z >= 14 ? 1000 : 5000;
+    const viewBounds = map.getBounds().pad(0.12);
+    const placedBoxes = [];
+
+    function tryPlace(lat, lon, halfW, halfH, html, zOffset) {
+      const pt = map.latLngToContainerPoint([lat, lon]);
+      for (let i = 0; i < placedBoxes.length; i++) {
+        const b = placedBoxes[i];
+        if (Math.abs(pt.x - b.x) < halfW + b.w && Math.abs(pt.y - b.y) < halfH + b.h) {
+          return false;
+        }
+      }
+      placedBoxes.push({ x: pt.x, y: pt.y, w: halfW, h: halfH });
+      const icon = L.divIcon({ className: "", html, iconSize: [0, 0] });
+      L.marker([lat, lon], { icon, interactive: false, zIndexOffset: zOffset || 0 }).addTo(labelsLayer);
+      return true;
+    }
+
+    // 1) Overview interchange badges when zoomed out (z <= 14)
+    if (z <= 14) {
+      for (const info of Object.values(INTERCHANGE_VIEWS)) {
+        tryPlace(
+          info.lat,
+          info.lon,
+          34,
+          11,
+          `<div class="interchange-badge">${info.label}</div>`,
+          220
+        );
+      }
+    }
+
+    // 2) Ramp midpoint code badges first at z >= 15 so supervisors always spot AK/BK/CK/UK/RK cleanly
+    if (z >= 15) {
+      for (const align of ALIGNMENTS) {
+        if (align.kind === "spine") continue;
+        if (
+          align.bbox.maxLat < viewBounds.getSouth() ||
+          align.bbox.minLat > viewBounds.getNorth() ||
+          align.bbox.maxLon < viewBounds.getWest() ||
+          align.bbox.minLon > viewBounds.getEast()
+        ) {
+          continue;
+        }
+        const midPt = align.points[Math.floor(align.points.length / 2)];
+        if (viewBounds.contains([midPt[1], midPt[2]])) {
+          const badgeTxt = align.code === "ACCESS" ? "ACCESS" : align.code;
+          tryPlace(
+            midPt[1],
+            midPt[2],
+            18,
+            11,
+            `<div class="ramp-code-badge" style="background:${align.pillBg}">${badgeTxt}</div>`,
+            260
+          );
+        }
+        // Subtle green start dot (0+000) at z >= 16
+        if (z >= 16) {
+          const stPt = align.points[0];
+          if (viewBounds.contains([stPt[1], stPt[2]])) {
+            const dotIcon = L.divIcon({
+              className: "",
+              html: `<div class="ramp-start-dot"></div>`,
+              iconSize: [10, 10],
+              iconAnchor: [5, 5],
+            });
+            L.marker([stPt[1], stPt[2]], { icon: dotIcon, interactive: false, zIndexOffset: 150 }).addTo(labelsLayer);
+          }
+        }
+      }
+    }
+
+    // 3) Spine ticks: 5km (z<=13), 1km (z=14), 200m (z=15), 50m (z>=16)
+    const spineStep = z >= 16 ? 50 : z === 15 ? 200 : z === 14 ? 1000 : 5000;
+    // 4) Ramp ticks: 100m (z=16), 50m (z>=17)
+    const rampStep = z >= 17 ? 50 : z === 16 ? 100 : null;
 
     for (const align of ALIGNMENTS) {
-      const isSpur = align.id === "kajjansi";
-      if (isSpur && z < 13) continue;
+      const isSpine = align.kind === "spine";
+      const isRhsSplit = align.id === "mainline_rhs";
 
-      for (const [ch, lat, lon] of align.points) {
-        const isEndpoint = ch === align.minCh || ch === align.maxCh;
-        const isJunction = !isSpur && ch === 11850;
-        const onStep = ch % stepM === 0;
-        if (!isEndpoint && !isJunction && !onStep) continue;
-        if (!isEndpoint && Math.abs(ch - align.maxCh) < 40 && z < 16) continue;
-        if (z >= 14 && !viewBounds.contains([lat, lon])) continue;
+      if (
+        z >= 14 &&
+        (align.bbox.maxLat < viewBounds.getSouth() ||
+          align.bbox.minLat > viewBounds.getNorth() ||
+          align.bbox.maxLon < viewBounds.getWest() ||
+          align.bbox.minLon > viewBounds.getEast())
+      ) {
+        continue;
+      }
+      if (isRhsSplit && z < 16) continue;
 
-        const isMajor = ch % 1000 === 0 || isEndpoint || isJunction;
-        const text = isJunction
-          ? "Kajjansi K11+850"
-          : ch % 1000 === 0
-            ? `K${ch / 1000}`
-            : Geo.formatChainage(ch);
+      if (isSpine) {
+        if (align.id === "lk_spur" && z <= 13) continue;
+        for (let i = 0; i < align.points.length; i++) {
+          const [ch, lat, lon] = align.points[i];
+          const isEndpoint = i === 0 || i === align.points.length - 1;
+          const onStep = Math.abs(ch % spineStep) < 0.1;
+          if (!isEndpoint && !onStep) continue;
+          if (z >= 14 && !viewBounds.contains([lat, lon])) continue;
+          if (isRhsSplit && isEndpoint) continue;
 
-        const icon = L.divIcon({
-          className: "",
-          html: `<div class="ch-tick-label${isMajor ? "" : " minor"}${isSpur ? " spur" : ""}">${text}</div>`,
-          iconSize: [0, 0],
-        });
-        L.marker([lat, lon], { icon, interactive: false }).addTo(labelsLayer);
+          const isMajor = Math.abs(ch % 1000) < 0.1 || isEndpoint;
+          const text =
+            Math.abs(ch % 1000) < 0.1 && z <= 14
+              ? `${align.prefix}${Math.round(ch / 1000)}`
+              : Geo.formatChainage(ch, align.prefix);
+
+          tryPlace(
+            lat,
+            lon,
+            25,
+            9,
+            `<div class="ch-tick-label${isMajor ? "" : " minor"}" style="border-color:${align.color}">${text}</div>`,
+            isMajor ? 180 : 120
+          );
+        }
+      } else if (rampStep) {
+        for (let i = 0; i < align.points.length; i++) {
+          const [ch, lat, lon] = align.points[i];
+          if (Math.abs(ch % rampStep) >= 0.1) continue;
+          if (ch === 0 && z < 17) continue;
+          if (!viewBounds.contains([lat, lon])) continue;
+
+          const lbl =
+            align.code === "ACCESS"
+              ? `ACC+${String(Math.round(ch)).padStart(3, "0")}`
+              : Geo.formatChainage(ch, align.prefix);
+
+          tryPlace(
+            lat,
+            lon,
+            26,
+            9,
+            `<div class="ch-tick-label minor" style="border-color:${align.color}">${lbl}</div>`,
+            100
+          );
+        }
       }
     }
   }
@@ -220,26 +351,33 @@
     }
   }
 
-  // --- Tap Anywhere on Satellite Map to Check Chainage ---
+  // --- Tap Anywhere on Satellite Map to Inspect Exact Code & Chainage ---
   map.on("click", (ev) => {
     const { lat, lng } = ev.latlng;
-    const res = Geo.resolvePosition(lat, lng, ALIGNMENTS, { lockMode: state.lockMode });
-    const sideText = plainSideLabel(res);
+    const res = Geo.resolvePosition(lat, lng, ALIGNMENTS, { lockMode: "auto" });
+
+    const headerTitle =
+      res.kind === "ramp"
+        ? `<span class="popup-badge" style="background:${res.pillBg}">${res.code}</span> <span>${res.groupShort}</span>`
+        : `<span>${res.groupShort}</span>`;
+
     const extraDist =
       state.lastResolved && state.lastResolved.alignmentId === res.alignmentId
         ? `<div class="popup-line">Distance from you: <b>${Geo.formatDistance(res.chainage - state.lastResolved.chainage)}</b></div>`
         : "";
 
     const html = `
-      <div class="popup-ch">${res.formattedChainage}</div>
-      ${sideText ? `<div class="popup-line"><b>${sideText}</b></div>` : ""}
+      <div class="popup-head">${headerTitle}</div>
+      <div class="popup-ch" style="color:${res.color}">${res.formattedChainage}</div>
+      ${res.plainBound ? `<div class="popup-line"><b>${res.plainBound}</b></div>` : ""}
+      ${res.kind === "ramp" && res.desc ? `<div class="popup-line">${res.desc}</div>` : ""}
       ${res.offAlignment ? `<div class="popup-line">${Geo.formatDistance(res.distanceM)} from road</div>` : ""}
       ${extraDist}
     `;
 
     const tapIcon = L.divIcon({
       className: "",
-      html: `<div class="tap-pin-marker"></div>`,
+      html: `<div class="tap-pin-marker" style="background:${res.color}"></div>`,
       iconSize: [14, 14],
       iconAnchor: [7, 7],
     });
@@ -247,20 +385,30 @@
       tapMarker = L.marker([lat, lng], { icon: tapIcon }).addTo(map);
     } else {
       tapMarker.setLatLng([lat, lng]);
+      tapMarker.setIcon(tapIcon);
     }
     tapMarker.bindPopup(html, { closeButton: true, offset: [0, -6] }).openPopup();
   });
 
   // --- Plain-Language HUD Rendering ---
-  function renderChainageMarkup(formatted) {
-    const m = formatted.match(/^K(\d+)\+(\d{3})$/);
+  function renderChainageMarkup(formatted, prefixColor) {
+    const m = formatted.match(/^([A-Z]+)(\d+)\+(\d{3})$/);
     if (!m) return formatted;
-    return `<span class="ch-k">K</span>${m[1]}<span class="ch-plus">+</span>${m[2]}`;
+    return `<span class="ch-k" style="color:${prefixColor}">${m[1]}</span>${m[2]}<span class="ch-plus">+</span>${m[3]}`;
   }
 
   function handlePositionUpdate(lat, lon, accuracyM) {
+    // Auto-release manual bridge override if user moves > 38 m away from that road
+    if (state.manualBridgeLockId) {
+      const lockedAlign = getAlignment(state.manualBridgeLockId);
+      const chk = Geo.projectOntoAlignment(lat, lon, lockedAlign);
+      if (!chk || chk.distanceM > MANUAL_BRIDGE_RELEASE_M) {
+        state.manualBridgeLockId = null;
+      }
+    }
+
     const resolved = Geo.resolvePosition(lat, lon, ALIGNMENTS, {
-      lockMode: state.lockMode,
+      lockMode: state.manualBridgeLockId || "auto",
       previousAlignmentId: state.activeAlignmentId,
     });
     state.activeAlignmentId = resolved.alignmentId;
@@ -296,7 +444,7 @@
       el.weakGpsStrip.classList.add("hidden");
     }
 
-    // Subtle distance note when > 50 m off the road (no loud red alarm)
+    // Calm muted note when > 50 m off any road
     if (resolved.offAlignment) {
       el.offAlignStrip.classList.remove("hidden");
       el.offAlignStrip.textContent = `${Geo.formatDistance(resolved.distanceM)} from road • Nearest ${resolved.formattedChainage}`;
@@ -304,25 +452,71 @@
       el.offAlignStrip.classList.add("hidden");
     }
 
-    const isSpur = resolved.alignmentId === "kajjansi";
-    el.alignmentLabel.textContent = isSpur ? "Kajjansi Link" : "Kampala–Entebbe Expressway";
-    el.alignmentLabel.classList.toggle("spur", isSpur);
+    // Route title & ramp color badge
+    if (resolved.kind === "ramp") {
+      el.codeTag.classList.remove("hidden");
+      el.codeTag.textContent = resolved.code;
+      el.codeTag.style.background = resolved.pillBg;
+      el.alignmentLabel.textContent = resolved.group;
+      el.alignmentLabel.style.color = resolved.color;
+    } else if (resolved.alignmentId === "lk_spur") {
+      el.codeTag.classList.remove("hidden");
+      el.codeTag.textContent = "LK";
+      el.codeTag.style.background = resolved.pillBg;
+      el.alignmentLabel.textContent = "Kajjansi–Lweza Spur";
+      el.alignmentLabel.style.color = resolved.color;
+    } else {
+      el.codeTag.classList.add("hidden");
+      el.alignmentLabel.textContent = "Kampala–Entebbe Expressway";
+      el.alignmentLabel.style.color = "#CBD5E1";
+    }
 
-    el.chainageReadout.innerHTML = renderChainageMarkup(resolved.formattedChainage);
+    el.chainageReadout.innerHTML = renderChainageMarkup(resolved.formattedChainage, resolved.color);
 
-    const sideText = plainSideLabel(resolved);
-    if (sideText) {
+    // Plain bound badge ONLY on Mainline when on-road
+    if (resolved.plainBound) {
       el.sidePill.className = "side-pill";
       if (resolved.sideCode === "LHS") el.sidePill.classList.add("lhs");
       else if (resolved.sideCode === "RHS") el.sidePill.classList.add("rhs");
       else el.sidePill.classList.add("median");
-      el.sidePill.textContent = sideText;
+      el.sidePill.textContent = resolved.plainBound;
     } else {
       el.sidePill.className = "side-pill hidden";
     }
 
+    // Short ramp description when on a ramp
+    if (resolved.kind === "ramp" && !resolved.offAlignment && resolved.desc) {
+      el.rampDesc.classList.remove("hidden");
+      el.rampDesc.textContent = resolved.desc;
+    } else {
+      el.rampDesc.classList.add("hidden");
+    }
+
+    // Smart bridge / overpass 1-tap switcher when roads cross within 24 m
+    if (resolved.nearbyAlternatives && resolved.nearbyAlternatives.length > 0) {
+      el.altRow.classList.remove("hidden");
+      el.altRow.innerHTML =
+        `<span>Bridge / crossing:</span>` +
+        resolved.nearbyAlternatives
+          .map(
+            (alt) =>
+              `<button type="button" class="alt-chip" data-switch-id="${alt.alignmentId}" style="border-color:${alt.color}">${alt.formattedChainage}</button>`
+          )
+          .join("");
+    } else {
+      el.altRow.classList.add("hidden");
+      el.altRow.innerHTML = "";
+    }
+
     updateGpsMapMarker(lat, lon, accuracyM);
   }
+
+  el.altRow.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-switch-id]");
+    if (!btn || !state.lastFix) return;
+    state.manualBridgeLockId = btn.dataset.switchId;
+    handlePositionUpdate(state.lastFix.lat, state.lastFix.lon, state.lastFix.accuracyM);
+  });
 
   // --- Auto-Start Live GPS & Auto Stay-Awake ---
   async function keepAwake() {
@@ -376,7 +570,7 @@
     );
   }
 
-  // --- Offline High-Detail Satellite Downloader (inside ⚙ Setup) ---
+  // --- Offline High-Detail Satellite Downloader (Full Mainline + Lweza + All 4 Interchanges) ---
   const hiUrls = Cacher.computeCorridorTiles(ALIGNMENTS, [12, 13, 14, 15, 16, 17], Cacher.ESRI_TEMPLATE);
   const estMb = Math.max(1, Math.round((hiUrls.length * 18) / 1024));
   el.dlHiBtn.textContent = `Download High Detail (${hiUrls.length} tiles, ~${estMb} MB)`;
@@ -392,7 +586,7 @@
     } else if (state.cachedTileCount > 0) {
       el.offlineSummary.textContent = `${state.cachedTileCount} of ${hiUrls.length} high-detail tiles saved. Tap below while on Wi-Fi to finish downloading.`;
     } else {
-      el.offlineSummary.textContent = "Download high-detail satellite imagery once on Wi-Fi so the map works completely offline in Airplane Mode.";
+      el.offlineSummary.textContent = "Download high-detail satellite imagery once on Wi-Fi (Mainline, Busega, Kajjansi, Lweza & Mpala) so it works in Airplane Mode.";
     }
   }
 
@@ -428,12 +622,18 @@
     }
   }
 
-  // --- Desk Test Simulator (tucked inside ⚙ Setup) ---
+  // --- Populate Desk Test Simulator Dropdown With All 32 Alignments ---
+  for (const a of ALIGNMENTS) {
+    const opt = document.createElement("option");
+    opt.value = a.id;
+    opt.textContent = `${a.name} (${Geo.formatChainage(a.minCh, a.prefix)}–${Geo.formatChainage(a.maxCh, a.prefix)})`;
+    el.simRouteSelect.appendChild(opt);
+  }
+
   function emitSim() {
     const align = getAlignment(state.simAlignmentId);
     const pt = Geo.pointAtChainageOffset(align, state.simCh, state.simOffset);
-    const sideHint = state.simOffset > 2.5 ? "LHS" : state.simOffset < -2.5 ? "RHS" : "Center";
-    el.simLabel.textContent = `${Geo.formatChainage(state.simCh)} • ${state.simOffset >= 0 ? "+" : ""}${state.simOffset} m ${sideHint}`;
+    el.simLabel.textContent = `${Geo.formatChainage(state.simCh, align.prefix)} • ${state.simOffset} m`;
     handlePositionUpdate(pt.lat, pt.lon, 4);
   }
 
@@ -448,6 +648,7 @@
   function enterSim() {
     state.simActive = true;
     state.followGps = true;
+    state.manualBridgeLockId = null;
     el.followBtn.classList.add("active");
     el.setupSheet.classList.add("hidden");
     el.simBanner.classList.remove("hidden");
@@ -473,7 +674,7 @@
     state.followGps = true;
     el.followBtn.classList.add("active");
     if (state.lastFix) {
-      map.setView([state.lastFix.lat, state.lastFix.lon], Math.max(map.getZoom(), 16), { animate: true });
+      map.setView([state.lastFix.lat, state.lastFix.lon], Math.max(map.getZoom(), 17), { animate: true });
     } else {
       startLiveGps();
     }
@@ -494,13 +695,14 @@
     updateCacheSummary();
   });
 
-  el.segBtns.forEach((btn) => {
+  el.jumpBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.lockMode = btn.dataset.lock;
-      el.segBtns.forEach((b) => b.classList.toggle("active", b === btn));
-      if (state.lastFix) {
-        handlePositionUpdate(state.lastFix.lat, state.lastFix.lon, state.lastFix.accuracyM);
-      }
+      const target = INTERCHANGE_VIEWS[btn.dataset.jump];
+      if (!target) return;
+      state.followGps = false;
+      el.followBtn.classList.remove("active");
+      el.setupSheet.classList.add("hidden");
+      map.setView([target.lat, target.lon], target.zoom, { animate: true });
     });
   });
 
@@ -508,7 +710,7 @@
     state.followGps = false;
     el.followBtn.classList.remove("active");
     el.setupSheet.classList.add("hidden");
-    map.fitBounds(corridorBounds, { paddingTopLeft: [20, 140], paddingBottomRight: [20, 90] });
+    map.fitBounds(corridorBounds, { paddingTopLeft: [20, 140], paddingBottomRight: [20, 60] });
   });
 
   // Simulator controls
@@ -518,9 +720,11 @@
   el.simRouteSelect.addEventListener("change", () => {
     stopSimDrive();
     state.simAlignmentId = el.simRouteSelect.value;
+    state.manualBridgeLockId = state.simAlignmentId;
     const align = getAlignment(state.simAlignmentId);
-    el.simChSlider.max = String(align.maxCh);
-    state.simCh = state.simAlignmentId === "kajjansi" ? 450 : 11850;
+    el.simChSlider.min = String(Math.floor(align.minCh));
+    el.simChSlider.max = String(Math.ceil(align.maxCh));
+    state.simCh = Math.round((align.minCh + align.maxCh) / 2);
     el.simChSlider.value = String(state.simCh);
     emitSim();
   });
@@ -534,7 +738,7 @@
   });
   el.simOffRoadBtn.addEventListener("click", () => {
     stopSimDrive();
-    state.simOffset = state.simOffset > 50 ? 7 : 75;
+    state.simOffset = state.simOffset > 50 ? 0 : 75;
     el.simOffSlider.value = String(state.simOffset);
     emitSim();
   });
@@ -546,8 +750,8 @@
     el.simDriveBtn.textContent = "Pause";
     const align = getAlignment(state.simAlignmentId);
     state.simTimer = setInterval(() => {
-      state.simCh += state.simAlignmentId === "mainline" ? 25 : 15;
-      if (state.simCh > align.maxCh) state.simCh = 0;
+      state.simCh += align.kind === "spine" ? 25 : 10;
+      if (state.simCh > align.maxCh) state.simCh = align.minCh;
       el.simChSlider.value = String(state.simCh);
       emitSim();
     }, 300);
@@ -580,7 +784,6 @@
     });
   }
 
-  // Start GPS automatically on open!
   keepAwake();
   startLiveGps();
 })();

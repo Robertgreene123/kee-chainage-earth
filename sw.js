@@ -1,4 +1,4 @@
-const APP_CACHE = "kee-earth-app-v5";
+const APP_CACHE = "kee-earth-app-v6";
 const TILE_CACHE = "kee-earth-tiles-v1";
 
 const PRECACHE_ASSETS = [
@@ -8,7 +8,6 @@ const PRECACHE_ASSETS = [
   "./vendor/leaflet.css",
   "./vendor/leaflet.js",
   "./alignment-data.js",
-  "./landmarks.js",
   "./geo-engine.js",
   "./tile-cacher.js",
   "./earth-app.js",
@@ -39,17 +38,13 @@ self.addEventListener("activate", (event) => {
 });
 
 function isMapTileRequest(url) {
-  return (
-    url.hostname.includes("arcgisonline.com") ||
-    url.hostname.includes("openstreetmap.org")
-  );
+  return url.hostname.includes("arcgisonline.com");
 }
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const reqUrl = new URL(event.request.url);
 
-  // Cache-first for satellite & street map tiles (auto-caches viewed tiles too!)
   if (isMapTileRequest(reqUrl)) {
     event.respondWith(
       caches.open(TILE_CACHE).then((cache) =>
@@ -69,7 +64,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for all local app shell assets
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;

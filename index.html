@@ -26,7 +26,10 @@
 
     <section id="hudCard" class="hud-card" aria-live="polite">
       <div class="hud-row-top">
-        <span id="alignmentLabel" class="hud-align-name">Kampala–Entebbe Expressway</span>
+        <div class="hud-route-wrap">
+          <span id="codeTag" class="code-tag hidden">AK</span>
+          <span id="alignmentLabel" class="hud-align-name">Kampala–Entebbe Expressway</span>
+        </div>
         <div class="hud-top-right">
           <span id="gpsPill" class="gps-pill">
             <span class="gps-dot"></span>
@@ -40,8 +43,13 @@
         <div id="chainageReadout" class="hud-chainage">
           <span class="ch-k">K</span>--<span class="ch-plus">+</span>---
         </div>
-        <span id="sidePill" class="side-pill">Waiting for GPS</span>
+        <span id="sidePill" class="side-pill hidden">Waiting for GPS</span>
       </div>
+
+      <div id="rampDesc" class="ramp-desc hidden"></div>
+
+      <!-- Appears only when standing on/under a bridge where 2 roads overlap -->
+      <div id="altRow" class="alt-row hidden" aria-label="Nearby crossing roads"></div>
 
       <div id="weakGpsStrip" class="alert-strip weak hidden" role="alert"></div>
       <div id="offAlignStrip" class="alert-strip off hidden" role="alert"></div>
@@ -53,9 +61,8 @@
   <!-- Single Floating Re-Center Button -->
   <button type="button" id="followBtn" class="center-fab active" aria-label="Center map on my location" title="Center on me">◎</button>
 
-  <!-- Minimal Bottom Find Bar & Collapsible Setup / Sim Sheets -->
+  <!-- Collapsible Engineer Setup & Desk Test Sheets -->
   <footer class="hud-bottom">
-    <!-- Setup Sheet (hidden unless engineer taps ⚙) -->
     <section id="setupSheet" class="sheet hidden" aria-label="Setup">
       <div class="sheet-header">
         <span class="sheet-title">Setup &amp; Offline Map</span>
@@ -79,16 +86,17 @@
       </div>
 
       <div class="sheet-block">
-        <div class="sheet-label">Route Selection (Leave on Auto for Supervisors)</div>
-        <div class="seg-control" role="tablist" aria-label="Route selection">
-          <button type="button" class="seg-btn active" data-lock="auto">Auto</button>
-          <button type="button" class="seg-btn" data-lock="mainline">Mainline</button>
-          <button type="button" class="seg-btn" data-lock="kajjansi">Kajjansi Link</button>
+        <div class="sheet-label">Jump to Interchange</div>
+        <div class="btn-row jump-row">
+          <button type="button" class="pill-btn" data-jump="busega">Busega</button>
+          <button type="button" class="pill-btn" data-jump="kajjansi">Kajjansi</button>
+          <button type="button" class="pill-btn" data-jump="lweza">Lweza</button>
+          <button type="button" class="pill-btn" data-jump="mpala">Mpala</button>
         </div>
       </div>
 
       <div class="sheet-block btn-row">
-        <button type="button" id="fitBtn" class="pill-btn">View Full Road</button>
+        <button type="button" id="fitBtn" class="pill-btn">Full Road</button>
         <button type="button" id="toggleSimBtn" class="pill-btn">Desk Test</button>
         <button type="button" id="installBtn" class="pill-btn primary hidden">Install App</button>
       </div>
@@ -98,22 +106,19 @@
     <section id="simDrawer" class="sheet hidden" aria-label="Desk test simulator">
       <div class="sheet-header">
         <span class="sheet-title">Desk Test Simulator</span>
-        <span id="simLabel" class="sheet-sub" style="margin:0;">K11+850 • LHS</span>
+        <span id="simLabel" class="sheet-sub" style="margin:0;">K11+720</span>
       </div>
       <div class="sim-row">
-        <span>Route</span>
-        <select id="simRouteSelect" aria-label="Simulated alignment">
-          <option value="mainline">Mainline (0+000 → 25+019)</option>
-          <option value="kajjansi">Kajjansi Link (0+000 → 1+200)</option>
-        </select>
+        <span>Road</span>
+        <select id="simRouteSelect" aria-label="Simulated alignment"></select>
       </div>
       <div class="sim-row">
         <span>Chainage</span>
-        <input id="simChSlider" type="range" min="0" max="25019" step="10" value="11850">
+        <input id="simChSlider" type="range" min="0" max="25000" step="10" value="11720">
       </div>
       <div class="sim-row">
         <span>Offset (m)</span>
-        <input id="simOffSlider" type="range" min="-80" max="80" step="1" value="7">
+        <input id="simOffSlider" type="range" min="-80" max="80" step="1" value="0">
       </div>
       <div class="btn-row">
         <button type="button" id="simDriveBtn" class="pill-btn primary">Drive</button>
@@ -125,7 +130,6 @@
 
   <script src="./vendor/leaflet.js"></script>
   <script src="./alignment-data.js"></script>
-  <script src="./landmarks.js"></script>
   <script src="./geo-engine.js"></script>
   <script src="./tile-cacher.js"></script>
   <script src="./earth-app.js"></script>

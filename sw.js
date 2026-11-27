@@ -1,4 +1,4 @@
-const APP_CACHE = "kee-earth-app-v6";
+const APP_CACHE = "kee-earth-app-v7";
 const TILE_CACHE = "kee-earth-tiles-v1";
 
 const PRECACHE_ASSETS = [
@@ -7,6 +7,7 @@ const PRECACHE_ASSETS = [
   "./styles.css",
   "./vendor/leaflet.css",
   "./vendor/leaflet.js",
+  "./vendor/leaflet-rotate.js",
   "./alignment-data.js",
   "./geo-engine.js",
   "./tile-cacher.js",

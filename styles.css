@@ -17,7 +17,10 @@ html, body {
 
 #map {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   background: #0B1220;
@@ -56,9 +59,6 @@ html, body {
   max-width: 460px;
   margin: 0 auto;
   z-index: 500;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   pointer-events: none;
 }
 .hud-top > * {
@@ -69,15 +69,15 @@ html, body {
   background: #EA580C;
   color: #FFFFFF;
   font-weight: 800;
-  font-size: 0.74rem;
-  letter-spacing: 0.05em;
+  font-size: 12px;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   padding: 6px 10px;
+  margin-bottom: 6px;
   border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
 }
 .sim-banner button {
@@ -87,18 +87,18 @@ html, body {
   border-radius: 6px;
   padding: 3px 10px;
   font-weight: 800;
-  font-size: 0.74rem;
+  font-size: 12px;
   cursor: pointer;
 }
 
 .hud-card {
-  background: rgba(11, 18, 32, 0.90);
+  background: rgba(11, 18, 32, 0.92);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
-  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 15px;
   padding: 10px 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
 }
 .hud-card.is-weak .hud-chainage {
   opacity: 0.35;
@@ -108,32 +108,31 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
 .hud-route-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
   min-width: 0;
+  flex: 1;
+  margin-right: 8px;
 }
 
 .code-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
   padding: 2px 7px;
+  margin-right: 6px;
   border-radius: 6px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-weight: 900;
-  font-size: 0.74rem;
+  font-size: 12px;
   color: #FFFFFF;
-  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
   flex-shrink: 0;
 }
 
 .hud-align-name {
-  font-size: 0.74rem;
+  font-size: 11.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -146,21 +145,20 @@ html, body {
 .hud-top-right {
   display: flex;
   align-items: center;
-  gap: 6px;
   flex-shrink: 0;
 }
 
 .gps-pill {
   font-weight: 800;
-  font-size: 0.74rem;
+  font-size: 11.5px;
   padding: 3px 9px;
+  margin-right: 6px;
   border-radius: 999px;
   border: 1.5px solid #475569;
-  background: rgba(30, 41, 59, 0.92);
+  background: #1E293B;
   color: #CBD5E1;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   white-space: nowrap;
 }
 .gps-pill.good { background: #052E16; color: #4ADE80; border-color: #22C55E; }
@@ -169,21 +167,22 @@ html, body {
 .gps-dot {
   width: 8px;
   height: 8px;
+  margin-right: 5px;
   border-radius: 50%;
   background: currentColor;
+  display: inline-block;
 }
 
 .gear-btn {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.18);
-  background: rgba(30, 41, 59, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  background: #1E293B;
   color: #CBD5E1;
-  font-size: 0.95rem;
-  line-height: 1;
-  display: grid;
-  place-items: center;
+  font-size: 16px;
+  line-height: 26px;
+  text-align: center;
   cursor: pointer;
   padding: 0;
 }
@@ -192,7 +191,6 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
   margin-top: 4px;
   flex-wrap: wrap;
 }
@@ -201,21 +199,24 @@ html, body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   font-weight: 900;
-  font-size: clamp(2.15rem, 9vw, 2.9rem);
-  line-height: 1.04;
+  font-size: 34px;
+  line-height: 1.05;
   letter-spacing: -0.02em;
   color: #FFFFFF;
+  cursor: pointer;
+}
+@media (min-width: 380px) {
+  .hud-chainage { font-size: 40px; }
 }
 .hud-chainage .ch-k { color: #F59E0B; }
 .hud-chainage .ch-plus { color: #94A3B8; font-weight: 700; }
 
 .side-pill {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
   padding: 5px 11px;
   border-radius: 999px;
   font-weight: 800;
-  font-size: 0.84rem;
+  font-size: 13px;
   background: #1E293B;
   color: #E2E8F0;
   border: 1.5px solid #475569;
@@ -225,51 +226,61 @@ html, body {
 .side-pill.rhs { background: #172554; color: #93C5FD; border-color: #3B82F6; }
 .side-pill.median { background: #451A03; color: #FDE68A; border-color: #F59E0B; }
 
+.copy-toast {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #4ADE80;
+}
+
 .ramp-desc {
   margin-top: 4px;
-  font-size: 0.78rem;
+  font-size: 12.5px;
   font-weight: 700;
   color: #E2E8F0;
 }
 
-/* Bridge / Overpass 1-Tap Switcher */
 .alt-row {
   margin-top: 7px;
   display: flex;
   align-items: center;
-  gap: 6px;
   flex-wrap: wrap;
-  font-size: 0.72rem;
+  font-size: 11.5px;
   font-weight: 700;
   color: #94A3B8;
 }
+.alt-row span {
+  margin-right: 6px;
+}
 .alt-chip {
   border: 1.5px solid #475569;
-  background: rgba(30, 41, 59, 0.92);
+  background: #1E293B;
   color: #F8FAFC;
   border-radius: 999px;
   padding: 3px 9px;
+  margin-right: 5px;
+  margin-top: 2px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.74rem;
+  font-size: 12px;
   font-weight: 800;
   cursor: pointer;
 }
 
 .alert-strip {
   margin-top: 7px;
-  border-radius: 10px;
+  border-radius: 9px;
   padding: 6px 10px;
-  font-size: 0.78rem;
+  font-size: 12.5px;
   font-weight: 800;
   line-height: 1.3;
   text-align: center;
 }
 .alert-strip.off {
-  background: rgba(30, 41, 59, 0.85);
+  background: #1E293B;
   color: #CBD5E1;
   border: 1px solid #334155;
   font-weight: 700;
-  font-size: 0.75rem;
+  font-size: 12px;
 }
 .alert-strip.weak {
   background: #78350F;
@@ -284,48 +295,64 @@ html, body {
   background: #2563EB;
   color: #FFFFFF;
   font-weight: 800;
-  font-size: 0.88rem;
+  font-size: 14px;
   padding: 10px;
   border-radius: 10px;
   cursor: pointer;
 }
 
-/* Single Clean Re-Center Button */
-.center-fab {
+/* Right-Side Crisp Action Buttons */
+.fab-stack {
   position: fixed;
   right: 14px;
-  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 36px);
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 56px);
   z-index: 460;
+  display: flex;
+  flex-direction: column;
+}
+
+.fab-circle {
   width: 52px;
   height: 52px;
+  margin-top: 10px;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.28);
-  background: rgba(11, 18, 32, 0.90);
+  background: rgba(11, 18, 32, 0.92);
   color: #F8FAFC;
-  font-size: 1.45rem;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  padding: 0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
-.center-fab.active {
+.fab-circle:first-child {
+  margin-top: 0;
+}
+.fab-circle.active {
   background: #F59E0B;
   color: #0B1220;
   border-color: #FDE68A;
 }
+#compassBtn.active {
+  background: rgba(11, 18, 32, 0.94);
+  border-color: #38BDF8;
+}
+.fab-svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
 
-/* Bottom Sheet Container (only visible when Setup or Desk Test is open) */
+/* Bottom Sheet Container */
 .hud-bottom {
   position: fixed;
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 16px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 14px);
   left: 12px;
   right: 12px;
   max-width: 460px;
   margin: 0 auto;
   z-index: 500;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   pointer-events: none;
 }
 .hud-bottom > * {
@@ -333,12 +360,12 @@ html, body {
 }
 
 .sheet {
-  background: rgba(11, 18, 32, 0.95);
+  background: rgba(11, 18, 32, 0.96);
   backdrop-filter: blur(12px);
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   border-radius: 16px;
   padding: 12px 14px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58);
 }
 
 .sheet-header {
@@ -348,7 +375,7 @@ html, body {
   margin-bottom: 10px;
 }
 .sheet-title {
-  font-size: 0.84rem;
+  font-size: 13px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -359,7 +386,7 @@ html, body {
   background: #1E293B;
   color: #F8FAFC;
   font-weight: 800;
-  font-size: 0.8rem;
+  font-size: 13px;
   padding: 5px 12px;
   border-radius: 8px;
   cursor: pointer;
@@ -375,13 +402,13 @@ html, body {
   border-top: none;
 }
 .sheet-label {
-  font-size: 0.76rem;
+  font-size: 12px;
   font-weight: 800;
   color: #E2E8F0;
   margin-bottom: 6px;
 }
 .sheet-sub {
-  font-size: 0.78rem;
+  font-size: 12px;
   color: #94A3B8;
   margin: 0 0 8px;
   line-height: 1.35;
@@ -404,27 +431,27 @@ html, body {
 
 .btn-row {
   display: flex;
-  gap: 8px;
   flex-wrap: wrap;
+  margin: -3px;
 }
-.jump-row .pill-btn {
-  flex: 1 1 70px;
-  padding: 8px 6px;
-  font-size: 0.78rem;
-}
-
 .pill-btn {
-  flex: 1 1 100px;
+  flex: 1 1 90px;
+  margin: 3px;
   border: 1.5px solid #334155;
   background: #1E293B;
   color: #F8FAFC;
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 10px 8px;
   font-weight: 800;
-  font-size: 0.82rem;
+  font-size: 13px;
   cursor: pointer;
   text-align: center;
   line-height: 1.2;
+}
+.jump-row .pill-btn {
+  flex: 1 1 68px;
+  padding: 9px 4px;
+  font-size: 12.5px;
 }
 .pill-btn.primary {
   background: #F59E0B;
@@ -436,45 +463,76 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 0.8rem;
+  font-size: 12.5px;
   font-weight: 700;
   margin-bottom: 8px;
+}
+.sim-row span {
+  margin-right: 8px;
 }
 .sim-row input[type="range"] { flex: 1; }
 .sim-row select {
   flex: 1;
-  max-width: 260px;
+  max-width: 250px;
   background: #1E293B;
   color: #F8FAFC;
   border: 1px solid #475569;
   border-radius: 8px;
   padding: 5px 8px;
   font-weight: 700;
-  font-size: 0.78rem;
+  font-size: 12px;
 }
 
-/* Crisp Color-Coded Map Markers */
-.ch-tick-label {
+/* === Style 1 Decluttered Map Markers (Upright at every map rotation) === */
+.main-tick-pill {
   display: inline-block;
   width: max-content;
-  background: rgba(11, 18, 32, 0.92);
+  background: rgba(11, 18, 32, 0.90);
   color: #FFFFFF;
   border: 1.5px solid #F59E0B;
   border-radius: 5px;
   padding: 1px 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.65);
   transform: translate(-50%, -50%);
 }
-.ch-tick-label.minor {
-  background: rgba(11, 18, 32, 0.86);
+
+.halo-tick {
+  display: inline-block;
+  width: max-content;
+  color: #FFFFFF;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-shadow:
+    -1.5px -1.5px 0 #0B1220,
+     1.5px -1.5px 0 #0B1220,
+    -1.5px  1.5px 0 #0B1220,
+     1.5px  1.5px 0 #0B1220,
+     0px    0px   4px #0B1220;
+  transform: translate(-50%, -50%);
+}
+.halo-tick.sub50 {
   font-size: 9.5px;
-  padding: 1px 4px;
+  color: #E2E8F0;
+}
+
+.tick-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 1.5px solid #0B1220;
+}
+.tick-dot.maj100 {
+  width: 9px;
+  height: 9px;
 }
 
 .ramp-code-badge {
@@ -493,6 +551,54 @@ html, body {
   transform: translate(-50%, -50%);
 }
 
+.ramp-start-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #22C55E;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+}
+.start-code-pill {
+  display: inline-block;
+  width: max-content;
+  background: #14532D;
+  color: #DCFCE7;
+  border: 1.3px solid #4ADE80;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  transform: translate(-50%, -50%);
+}
+
+.ramp-end-sq {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+}
+.end-code-pill {
+  display: inline-block;
+  width: max-content;
+  color: #FFFFFF;
+  border: 1.3px solid #FFFFFF;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  transform: translate(-50%, -50%);
+}
+
 .interchange-badge {
   display: inline-block;
   width: max-content;
@@ -504,19 +610,9 @@ html, body {
   font-size: 10.5px;
   font-weight: 900;
   line-height: 1.2;
-  letter-spacing: 0.03em;
   white-space: nowrap;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
   transform: translate(-50%, -50%);
-}
-
-.ramp-start-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #22C55E;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
 }
 
 .gps-live-marker {
@@ -540,26 +636,27 @@ html, body {
 .popup-head {
   display: flex;
   align-items: center;
-  gap: 6px;
 }
 .popup-badge {
   display: inline-block;
   padding: 1px 6px;
+  margin-right: 6px;
   border-radius: 5px;
   color: #FFFFFF;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.78rem;
+  font-size: 12px;
   font-weight: 900;
 }
 .popup-ch {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 1.25rem;
+  font-size: 20px;
   font-weight: 900;
   color: #F59E0B;
   line-height: 1.1;
+  margin-top: 2px;
 }
 .popup-line {
-  font-size: 0.82rem;
+  font-size: 13px;
   margin-top: 4px;
   color: #E2E8F0;
 }

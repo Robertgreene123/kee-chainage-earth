@@ -1,53 +1,90 @@
 /**
- * Pure offline chainage projection engine for Kampala–Entebbe Expressway
- * supporting Mainline, Nambigirwa Split, Munyonyo Spur (LK), and all coded
- * interchange ramps (AK, BK, CK, DK, EK, FK, GK, HK, RK, UK, ZK, YK, ACCESS).
+ * Old-Android-WebView-safe offline chainage projection engine v7.
+ * Plain direction labels ("To Entebbe" / "To Busega"), clean no-prefix formatting
+ * for map ticks ("11+750", "0+200"), and single-code photo stamp formatter ("Km1+000", "Mpala AK0+300").
  */
 (function (root, factory) {
-  const api = factory();
+  var api = factory();
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   }
   if (root) {
     root.KEEGeo = api;
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  const EARTH_RADIUS_M = 6378137.0;
-  const DEG_TO_RAD = Math.PI / 180.0;
-  const RAD_TO_DEG = 180.0 / Math.PI;
+})(typeof window !== "undefined" ? window : globalThis, function () {
+  var EARTH_RADIUS_M = 6378137.0;
+  var DEG_TO_RAD = Math.PI / 180.0;
+  var RAD_TO_DEG = 180.0 / Math.PI;
 
-  const MEDIAN_HALF_WIDTH_M = 2.5;
-  const OFF_ALIGNMENT_THRESHOLD_M = 50.0;
-  const JUNCTION_HYSTERESIS_M = 12.0;
-  const BRIDGE_OVERLAP_THRESHOLD_M = 24.0;
-  const BBOX_PAD_DEG = 0.0025; // ~275 m fast bounding-box prefilter
+  var MEDIAN_HALF_WIDTH_M = 2.5;
+  var OFF_ALIGNMENT_THRESHOLD_M = 50.0;
+  var JUNCTION_HYSTERESIS_M = 12.0;
+  var BRIDGE_OVERLAP_THRESHOLD_M = 24.0;
+  var BBOX_PAD_DEG = 0.0025;
 
-  /**
-   * Format chainage in meters with true road prefix (K, LK, AK, BK, UK, RK, etc.).
-   */
+  function pad3(n) {
+    var s = String(n);
+    while (s.length < 3) s = "0" + s;
+    return s;
+  }
+
+  function formatNoPrefix(meters) {
+    if (!isFinite(meters)) return "--+---";
+    var clamped = Math.max(0, Math.round(meters));
+    var km = Math.floor(clamped / 1000);
+    var rem = clamped % 1000;
+    return km + "+" + pad3(rem);
+  }
+
   function formatChainage(meters, prefix) {
-    const pfx = prefix || "K";
-    if (!Number.isFinite(meters)) return `${pfx}--+---`;
-    const clamped = Math.max(0, Math.round(meters));
-    const km = Math.floor(clamped / 1000);
-    const rem = clamped % 1000;
-    return `${pfx}${km}+${String(rem).padStart(3, "0")}`;
+    var pfx = prefix || "K";
+    if (!isFinite(meters)) return pfx + "--+---";
+    return pfx + formatNoPrefix(meters);
   }
 
-  /**
-   * Format distance nicely for field supervisors (e.g. "12 m", "340 m", "1.75 km").
-   */
   function formatDistance(meters) {
-    if (!Number.isFinite(meters)) return "—";
-    const abs = Math.abs(meters);
-    if (abs >= 1000) return `${(abs / 1000).toFixed(2)} km`;
-    if (abs >= 100) return `${Math.round(abs)} m`;
-    return `${abs.toFixed(1)} m`;
+    if (!isFinite(meters)) return "—";
+    var abs = Math.abs(meters);
+    if (abs >= 1000) return (abs / 1000).toFixed(2) + " km";
+    if (abs >= 100) return Math.round(abs) + " m";
+    return abs.toFixed(1) + " m";
   }
 
   /**
-   * Quick bounding-box check to avoid scanning distant interchanges on every GPS tick.
+   * Compute single clean watermark stamp text for offline site photos (NO coordinates).
+   * - Mainline: "Km1+000"
+   * - Munyonyo Spur (to Lweza): "LK0+650"
+   * - Interchange Ramps: "Mpala AK0+300", "Busega BK0+200", etc.
    */
+  function formatPhotoStamp(resolved) {
+    if (!resolved) {
+      return { text: "Km0+000", badge: "", color: "#F59E0B" };
+    }
+    if (resolved.kind === "ramp") {
+      var rampCodeCh =
+        resolved.code === "ACCESS"
+          ? "ACCESS " + formatNoPrefix(resolved.chainage)
+          : formatChainage(resolved.chainage, resolved.prefix);
+      return {
+        text: resolved.groupShort + " " + rampCodeCh,
+        badge: resolved.code === "ACCESS" ? "ACC" : resolved.code,
+        color: resolved.pillBg || resolved.color || "#DC2626"
+      };
+    }
+    if (resolved.alignmentId === "lk_spur") {
+      return {
+        text: formatChainage(resolved.chainage, "LK"),
+        badge: "LK",
+        color: resolved.pillBg || "#0369A1"
+      };
+    }
+    return {
+      text: "Km" + formatNoPrefix(resolved.chainage),
+      badge: "",
+      color: "#F59E0B"
+    };
+  }
+
   function withinBbox(lat, lon, bbox, padDeg) {
     if (!bbox) return true;
     return (
@@ -58,68 +95,64 @@
     );
   }
 
-  /**
-   * Project (lat, lon) onto an alignment defined by ordered [ch, lat, lon] 10 m ticks.
-   * Uses local tangent-plane (ENU) meters per segment for sub-millimeter accuracy.
-   */
   function projectOntoAlignment(lat, lon, alignment) {
-    const pts = alignment.points;
-    const n = pts.length;
+    var pts = alignment.points;
+    var n = pts.length;
     if (n < 2) return null;
 
-    const cosLat = Math.cos(lat * DEG_TO_RAD);
-    const metersPerDegLat = EARTH_RADIUS_M * DEG_TO_RAD;
-    const metersPerDegLon = metersPerDegLat * cosLat;
+    var cosLat = Math.cos(lat * DEG_TO_RAD);
+    var metersPerDegLat = EARTH_RADIUS_M * DEG_TO_RAD;
+    var metersPerDegLon = metersPerDegLat * cosLat;
 
-    let bestDistSq = Infinity;
-    let bestSegIdx = 0;
-    let bestU = 0;
-    let bestSignedOffset = 0;
-    let bestSnappedLat = pts[0][1];
-    let bestSnappedLon = pts[0][2];
-    let bestBearing = 0;
+    var bestDistSq = Infinity;
+    var bestSegIdx = 0;
+    var bestU = 0;
+    var bestSignedOffset = 0;
+    var bestSnappedLat = pts[0][1];
+    var bestSnappedLon = pts[0][2];
+    var bestBearing = 0;
 
-    for (let i = 0; i < n - 1; i++) {
-      const aLat = pts[i][1];
-      const aLon = pts[i][2];
-      const bLat = pts[i + 1][1];
-      const bLon = pts[i + 1][2];
+    for (var i = 0; i < n - 1; i++) {
+      var aLat = pts[i][1];
+      var aLon = pts[i][2];
+      var bLat = pts[i + 1][1];
+      var bLon = pts[i + 1][2];
 
-      const tx = (bLon - aLon) * metersPerDegLon;
-      const ty = (bLat - aLat) * metersPerDegLat;
-      const px = (lon - aLon) * metersPerDegLon;
-      const py = (lat - aLat) * metersPerDegLat;
+      var tx = (bLon - aLon) * metersPerDegLon;
+      var ty = (bLat - aLat) * metersPerDegLat;
+      var px = (lon - aLon) * metersPerDegLon;
+      var py = (lat - aLat) * metersPerDegLat;
 
-      const tLenSq = tx * tx + ty * ty;
+      var tLenSq = tx * tx + ty * ty;
       if (tLenSq < 1e-9) continue;
 
-      let u = (px * tx + py * ty) / tLenSq;
+      var u = (px * tx + py * ty) / tLenSq;
       if (u < 0) u = 0;
       else if (u > 1) u = 1;
 
-      const dx = px - u * tx;
-      const dy = py - u * ty;
-      const distSq = dx * dx + dy * dy;
+      var dx = px - u * tx;
+      var dy = py - u * ty;
+      var distSq = dx * dx + dy * dy;
 
       if (distSq < bestDistSq) {
         bestDistSq = distSq;
         bestSegIdx = i;
         bestU = u;
-        const tLen = Math.sqrt(tLenSq);
-        const cross = tx * py - ty * px;
-        const dist = Math.sqrt(distSq);
+        var tLen = Math.sqrt(tLenSq);
+        var cross = tx * py - ty * px;
+        var dist = Math.sqrt(distSq);
         bestSignedOffset = u > 0 && u < 1 ? cross / tLen : cross >= 0 ? dist : -dist;
         bestSnappedLat = aLat + u * (bLat - aLat);
         bestSnappedLon = aLon + u * (bLon - aLon);
-        bestBearing = ((Math.atan2(tx, ty) * RAD_TO_DEG) + 360) % 360;
+        bestBearing = (Math.atan2(tx, ty) * RAD_TO_DEG + 360) % 360;
       }
     }
 
-    const chA = pts[bestSegIdx][0];
-    const chB = pts[bestSegIdx + 1][0];
-    const chainage = chA + bestU * (chB - chA);
-    const distanceM = Math.sqrt(bestDistSq);
-    const prefix = alignment.prefix || "K";
+    var chA = pts[bestSegIdx][0];
+    var chB = pts[bestSegIdx + 1][0];
+    var chainage = chA + bestU * (chB - chA);
+    var distanceM = Math.sqrt(bestDistSq);
+    var prefix = alignment.prefix || "K";
 
     return {
       alignmentId: alignment.id,
@@ -128,80 +161,94 @@
       group: alignment.group || alignment.name,
       groupShort: alignment.groupShort || alignment.shortName || alignment.name,
       code: alignment.code || prefix,
-      prefix,
+      prefix: prefix,
       kind: alignment.kind || "spine",
       desc: alignment.desc || "",
       color: alignment.color || "#F59E0B",
       pillBg: alignment.pillBg || "#0F172A",
       fixedBound: alignment.fixedBound || null,
-      chainage,
+      chainage: chainage,
       formattedChainage: formatChainage(chainage, prefix),
       signedOffsetM: bestSignedOffset,
-      distanceM,
+      distanceM: distanceM,
       snappedLat: bestSnappedLat,
       snappedLon: bestSnappedLon,
       bearingDeg: bestBearing,
-      segmentIndex: bestSegIdx,
+      segmentIndex: bestSegIdx
     };
   }
 
-  /**
-   * Resolve a GPS fix across all 32 alignments with fast bbox prefiltering,
-   * junction hysteresis, manual lock/override, and bridge/overpass overlap alternatives.
-   */
   function resolvePosition(lat, lon, alignments, options) {
-    const opts = options || {};
-    const lockMode = opts.lockMode || "auto"; // "auto" or any specific alignmentId
-    const previousAlignmentId = opts.previousAlignmentId || null;
-    const medianHalfWidth = opts.medianHalfWidth ?? MEDIAN_HALF_WIDTH_M;
-    const offThreshold = opts.offAlignmentThreshold ?? OFF_ALIGNMENT_THRESHOLD_M;
-    const hysteresis = opts.junctionHysteresis ?? JUNCTION_HYSTERESIS_M;
+    var opts = options || {};
+    var lockMode = opts.lockMode || "auto";
+    var previousAlignmentId = opts.previousAlignmentId || null;
+    var medianHalfWidth = opts.medianHalfWidth !== undefined ? opts.medianHalfWidth : MEDIAN_HALF_WIDTH_M;
+    var offThreshold = opts.offAlignmentThreshold !== undefined ? opts.offAlignmentThreshold : OFF_ALIGNMENT_THRESHOLD_M;
+    var hysteresis = opts.junctionHysteresis !== undefined ? opts.junctionHysteresis : JUNCTION_HYSTERESIS_M;
 
-    // Fast bbox prefilter; if far away from everything, fall back to spines + all
-    let candidates = alignments.filter(
-      (a) =>
+    var candidates = [];
+    for (var i = 0; i < alignments.length; i++) {
+      var a = alignments[i];
+      if (
         a.id === lockMode ||
         a.id === previousAlignmentId ||
         a.kind === "spine" ||
         withinBbox(lat, lon, a.bbox, BBOX_PAD_DEG)
-    );
+      ) {
+        candidates.push(a);
+      }
+    }
     if (!candidates.length) candidates = alignments;
 
-    const projections = candidates.map((a) => ({
-      alignment: a,
-      proj: projectOntoAlignment(lat, lon, a),
-    }));
-    projections.sort((a, b) => a.proj.distanceM - b.proj.distanceM);
+    var projections = [];
+    for (var j = 0; j < candidates.length; j++) {
+      projections.push({
+        alignment: candidates[j],
+        proj: projectOntoAlignment(lat, lon, candidates[j])
+      });
+    }
+    projections.sort(function (x, y) {
+      return x.proj.distanceM - y.proj.distanceM;
+    });
 
-    let chosen = projections[0];
+    var chosen = projections[0];
 
     if (lockMode !== "auto") {
-      const locked = projections.find((p) => p.alignment.id === lockMode);
-      if (locked) chosen = locked;
+      for (var k = 0; k < projections.length; k++) {
+        if (projections[k].alignment.id === lockMode) {
+          chosen = projections[k];
+          break;
+        }
+      }
     } else if (previousAlignmentId && chosen.alignment.id !== previousAlignmentId) {
-      const prev = projections.find((p) => p.alignment.id === previousAlignmentId);
-      if (prev && prev.proj.distanceM - chosen.proj.distanceM < hysteresis) {
-        chosen = prev;
+      for (var m = 0; m < projections.length; m++) {
+        if (projections[m].alignment.id === previousAlignmentId) {
+          if (projections[m].proj.distanceM - chosen.proj.distanceM < hysteresis) {
+            chosen = projections[m];
+          }
+          break;
+        }
       }
     }
 
-    const { alignment, proj } = chosen;
-    const offAlignment = proj.distanceM > offThreshold;
+    var alignment = chosen.alignment;
+    var proj = chosen.proj;
+    var offAlignment = proj.distanceM > offThreshold;
 
-    // Plain carriageway bound (ONLY on Mainline / Split RHS when on-road)
-    let sideCode = "MEDIAN";
-    let plainBound = null;
+    // Plain Ugandan site wording: "To Entebbe" / "To Busega" / "Center"
+    var sideCode = "MEDIAN";
+    var plainBound = null;
     if (!offAlignment) {
       if (alignment.fixedBound) {
-        sideCode = alignment.fixedBound === "Kampala Bound" ? "RHS" : "LHS";
-        plainBound = alignment.fixedBound;
+        sideCode = "RHS";
+        plainBound = "To Busega";
       } else if (alignment.id === "mainline") {
         if (proj.signedOffsetM > medianHalfWidth) {
           sideCode = "LHS";
-          plainBound = "Entebbe Bound";
+          plainBound = "To Entebbe";
         } else if (proj.signedOffsetM < -medianHalfWidth) {
           sideCode = "RHS";
-          plainBound = "Kampala Bound";
+          plainBound = "To Busega";
         } else {
           sideCode = "MEDIAN";
           plainBound = "Center";
@@ -209,10 +256,10 @@
       }
     }
 
-    // Collect nearby crossing/overpass alignments (e.g. Bridge Zero K11+720 vs AK0+000 vs LK0+000)
-    const nearbyAlternatives = [];
+    var nearbyAlternatives = [];
     if (!offAlignment) {
-      for (const item of projections) {
+      for (var p = 0; p < projections.length; p++) {
+        var item = projections[p];
         if (item.alignment.id === alignment.id) continue;
         if (item.proj.distanceM <= BRIDGE_OVERLAP_THRESHOLD_M) {
           nearbyAlternatives.push({
@@ -222,70 +269,80 @@
             formattedChainage: item.proj.formattedChainage,
             color: item.alignment.color,
             pillBg: item.alignment.pillBg,
-            distanceM: item.proj.distanceM,
+            distanceM: item.proj.distanceM
           });
           if (nearbyAlternatives.length >= 2) break;
         }
       }
     }
 
-    return {
-      ...proj,
-      offAlignment,
-      sideCode,
-      plainBound,
+    return Object.assign({}, proj, {
+      offAlignment: offAlignment,
+      sideCode: sideCode,
+      plainBound: plainBound,
       absOffsetM: Math.abs(proj.signedOffsetM),
       minCh: alignment.minCh,
       maxCh: alignment.maxCh,
-      nearbyAlternatives,
-    };
+      nearbyAlternatives: nearbyAlternatives
+    });
   }
 
-  /**
-   * Compute a synthetic point at a given chainage and lateral offset on an alignment.
-   */
   function pointAtChainageOffset(alignment, targetCh, signedOffsetM) {
-    const pts = alignment.points;
-    const ch = Math.max(alignment.minCh, Math.min(alignment.maxCh, targetCh));
-    let segIdx = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
+    var pts = alignment.points;
+    var ch = Math.max(alignment.minCh, Math.min(alignment.maxCh, targetCh));
+    var segIdx = 0;
+    for (var i = 0; i < pts.length - 1; i++) {
       if (ch >= pts[i][0] && ch <= pts[i + 1][0]) {
         segIdx = i;
         break;
       }
     }
-    const a = pts[segIdx];
-    const b = pts[segIdx + 1];
-    const span = b[0] - a[0] || 1;
-    const u = (ch - a[0]) / span;
-    const lat = a[1] + u * (b[1] - a[1]);
-    const lon = a[2] + u * (b[2] - a[2]);
+    var a = pts[segIdx];
+    var b = pts[segIdx + 1];
+    var span = b[0] - a[0] || 1;
+    var u = (ch - a[0]) / span;
+    var lat = a[1] + u * (b[1] - a[1]);
+    var lon = a[2] + u * (b[2] - a[2]);
 
-    if (!signedOffsetM) return { lat, lon };
+    if (!signedOffsetM) return { lat: lat, lon: lon };
 
-    const cosLat = Math.cos(lat * DEG_TO_RAD);
-    const mPerDegLat = EARTH_RADIUS_M * DEG_TO_RAD;
-    const mPerDegLon = mPerDegLat * cosLat;
-    const tx = (b[2] - a[2]) * mPerDegLon;
-    const ty = (b[1] - a[1]) * mPerDegLat;
-    const len = Math.hypot(tx, ty) || 1;
-    const nx = -ty / len;
-    const ny = tx / len;
+    var cosLat = Math.cos(lat * DEG_TO_RAD);
+    var mPerDegLat = EARTH_RADIUS_M * DEG_TO_RAD;
+    var mPerDegLon = mPerDegLat * cosLat;
+    var tx = (b[2] - a[2]) * mPerDegLon;
+    var ty = (b[1] - a[1]) * mPerDegLat;
+    var len = Math.sqrt(tx * tx + ty * ty) || 1;
+    var nx = -ty / len;
+    var ny = tx / len;
     return {
       lat: lat + (ny * signedOffsetM) / mPerDegLat,
-      lon: lon + (nx * signedOffsetM) / mPerDegLon,
+      lon: lon + (nx * signedOffsetM) / mPerDegLon
+    };
+  }
+
+  function bearingBetween(lat1, lon1, lat2, lon2) {
+    var cosLat = Math.cos(((lat1 + lat2) * 0.5) * DEG_TO_RAD);
+    var dN = (lat2 - lat1) * EARTH_RADIUS_M * DEG_TO_RAD;
+    var dE = (lon2 - lon1) * EARTH_RADIUS_M * DEG_TO_RAD * cosLat;
+    var dist = Math.sqrt(dN * dN + dE * dE);
+    return {
+      distanceM: dist,
+      bearingDeg: (Math.atan2(dE, dN) * RAD_TO_DEG + 360) % 360
     };
   }
 
   return {
-    MEDIAN_HALF_WIDTH_M,
-    OFF_ALIGNMENT_THRESHOLD_M,
-    JUNCTION_HYSTERESIS_M,
-    BRIDGE_OVERLAP_THRESHOLD_M,
-    formatChainage,
-    formatDistance,
-    projectOntoAlignment,
-    resolvePosition,
-    pointAtChainageOffset,
+    MEDIAN_HALF_WIDTH_M: MEDIAN_HALF_WIDTH_M,
+    OFF_ALIGNMENT_THRESHOLD_M: OFF_ALIGNMENT_THRESHOLD_M,
+    JUNCTION_HYSTERESIS_M: JUNCTION_HYSTERESIS_M,
+    BRIDGE_OVERLAP_THRESHOLD_M: BRIDGE_OVERLAP_THRESHOLD_M,
+    formatNoPrefix: formatNoPrefix,
+    formatChainage: formatChainage,
+    formatDistance: formatDistance,
+    formatPhotoStamp: formatPhotoStamp,
+    projectOntoAlignment: projectOntoAlignment,
+    resolvePosition: resolvePosition,
+    pointAtChainageOffset: pointAtChainageOffset,
+    bearingBetween: bearingBetween
   };
 });
